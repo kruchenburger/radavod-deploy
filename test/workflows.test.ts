@@ -89,6 +89,17 @@ test("the job that runs the app gets only the commit", () => {
   assert.match(build.text, /pnpm install --frozen-lockfile/);
 });
 
+test("the build runs a fixed list of guards, each of which must exist", () => {
+  const guards = build.doc.jobs.build.steps.find((step: any) => step.name === "Guards");
+  assert.deepEqual(guards.run.trim().split("
+"), [
+    "pnpm run guard:ddd",
+    "pnpm run guard:copy",
+    "pnpm run guard:data",
+    "pnpm run guard:licenses",
+  ]);
+});
+
 test("deploy is started by hand, waits its turn per stand and passes the gate first", () => {
   const { doc } = deploy;
   assert.deepEqual(Object.keys(doc.on), ["workflow_dispatch"]);

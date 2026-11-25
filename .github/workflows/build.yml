@@ -44,10 +44,15 @@ jobs:
       - name: Install the app
         working-directory: app
         run: pnpm install --frozen-lockfile
-      # Every guard the commit has; fails when it has none.
+      # `pnpm run` fails when the commit has no such script. The other guards need a commit range or more
+      # tools; the gate demands the commit's own green CI, which runs them.
       - name: Guards
         working-directory: app
-        run: pnpm run --sequential "/^guard:/"
+        run: |
+          pnpm run guard:ddd
+          pnpm run guard:copy
+          pnpm run guard:data
+          pnpm run guard:licenses
       - name: Browser app
         working-directory: app
         run: pnpm build
