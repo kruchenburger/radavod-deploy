@@ -106,7 +106,7 @@ const gh: GitHub = {
   },
   async text(path) {
     const sha = /^\/repos\/kruchenburger\/radavod\/contents\/wrangler\.jsonc\?ref=(\w+)$/.exec(path)?.[1];
-    assert.ok(sha && sha in world.migrations, path);
+    if (!sha || !(sha in world.migrations)) throw new Error(`GitHub answered 404 to ${path}`);
     return JSON.stringify({ migrations: world.migrations[sha] });
   },
 };
@@ -194,6 +194,19 @@ test("accepts a new migration", async () => {
 test("refuses a rollback past a migration", async () => {
   world.migrations = { [SHA]: V1, [OLD]: V2 };
   world.deploys = [deploy("test", OLD), deploy("test", SHA)];
+  await assert.rejects(run(), /do not roll back/);
+});
+
+test("counts an older deploy too, when a re-run put another one last", async () => {
+  world.migrations = { [SHA]: V1, [OLD]: V2 };
+  world.deploys = [deploy("test", SHA), deploy("test", OLD)];
+  await assert.rejects(run(), /do not roll back/);
+});
+
+test("an unreadable commit matters only when it reached the upload", async () => {
+  world.deploys = [deploy("test", STRAY, { conclusion: "failure", steps: [] })];
+  await run();
+  world.deploys.push(deploy("test", STRAY));
   await assert.rejects(run(), /do not roll back/);
 });
 

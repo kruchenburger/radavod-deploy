@@ -92,19 +92,28 @@ async function requireTested(gh: GitHub, sha: string): Promise<void> {
 }
 
 /**
- * Durable Object migrations go forward only. Whatever the stand has already been sent must be the
- * beginning of what this commit declares. Every deploy passes this, so the newest one is enough. A run
- * from a branch counts too: whatever its workflow was, it may have changed the stand.
+ * Durable Object migrations go forward only. Whatever the stand has ever been sent must be the beginning
+ * of what this commit declares. Every run counts, whatever its branch and result: it may have changed
+ * the stand, and a re-run may put an old one last.
  */
 async function requireMigrations(gh: GitHub, env: Environment, sha: string): Promise<void> {
   const target = await migrationsAt(gh, sha);
+  const known = new Map<string, boolean>();
   for await (const { run, deployed } of deployRuns(gh, env, "")) {
-    if (!(await uploadStarted(gh, run.id))) continue;
-    const applied = await migrationsAt(gh, deployed);
-    if (!isDeepStrictEqual(applied, target.slice(0, applied.length))) {
+    if (!known.has(deployed)) known.set(deployed, await isPrefix(gh, deployed, target));
+    if (!known.get(deployed) && (await uploadStarted(gh, run.id))) {
       throw new Error("the stand has Durable Object migrations this commit does not know; they do not roll back");
     }
-    return;
+  }
+}
+
+/** A commit that cannot be read counts as unknown: it matters only when a run of it reached the upload. */
+async function isPrefix(gh: GitHub, deployed: string, target: Migration[]): Promise<boolean> {
+  try {
+    const applied = await migrationsAt(gh, deployed);
+    return isDeepStrictEqual(applied, target.slice(0, applied.length));
+  } catch {
+    return false;
   }
 }
 

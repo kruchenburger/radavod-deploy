@@ -72,10 +72,11 @@ test("the token is in one step of one job and nowhere else", () => {
 test("the job with the token runs nothing of the app", () => {
   const { steps } = deploy.doc.jobs[UPLOAD_JOB];
   const runs = steps.map((step: any) => step.run).filter((run: unknown) => run !== undefined);
-  assert.equal(runs.length, 3);
+  assert.equal(runs.length, 4);
   assert.equal(runs[0], "npm ci --omit=dev --ignore-scripts --no-audit --no-fund");
-  assert.equal(runs[1], 'node bin/release.ts "$RUNNER_TEMP/build" "$RUNNER_TEMP/release"');
-  assert.match(runs[2], /node_modules\/\.bin\/wrangler" deploy --config wrangler\.json\n$/);
+  assert.equal(runs[1], "node bin/gate.ts");
+  assert.equal(runs[2], 'node bin/release.ts "$RUNNER_TEMP/build" "$RUNNER_TEMP/release"');
+  assert.match(runs[3], /node_modules\/\.bin\/wrangler" deploy --config wrangler\.json\n$/);
   assert.doesNotMatch(runs.join("\n"), /pnpm|npm run|npx/);
   for (const step of steps) assert.notEqual(step.with?.repository, "kruchenburger/radavod");
 });
