@@ -53,35 +53,20 @@ node bin/rollback.ts prod <sha>    # спросит подтверждение �
 - GitHub хранит проверки [400 дней](https://docs.github.com/en/pull-requests/collaborating-with-pull-requests/collaborating-on-repositories-with-code-quality-features/about-status-checks#retention-of-checks): SHA старше этого срока `gate` не пропустит.
 - Если новый код успел изменить таблицы внутри объекта, `gate` этого не видит. Прежде чем откатывать, проверьте, что старый код читает новую базу.
 
-## Первая настройка (делает owner)
+## Токен и подготовка стендов
 
-Значение токена не видит ни агент, ни репозиторий.
+Токен принадлежит аккаунту Cloudflare, его создаёт Terraform в репозитории `infra`. Секрет `CLOUDFLARE_API_TOKEN` и переменную `CLOUDFLARE_ACCOUNT_ID` в этот репозиторий тоже записывает Terraform. Руками их никто не задаёт, `gh secret set` и `gh variable set` не запускает. Замена токена: infra, see its docs.
 
-1. **DNS.** В панели Cloudflare, зона `kruchenburger.dev` → **DNS** → **Records**: записей `radavod` и `radavod.stg` быть не должно. Wrangler в CI заменяет мешающую запись без вопроса, а [при CNAME домен не создаётся](https://developers.cloudflare.com/workers/configuration/routing/custom-domains/).
-2. **Пустые Worker.** [Workers & Pages](https://dash.cloudflare.com/?to=/:account/workers-and-pages) → **Create** → шаблон Hello World. Имя `radavod-test`, **Deploy**. То же с именем `radavod`. У обоих в **Settings** → **Domains & Routes** выключите `workers.dev` и Preview URLs. Так токену не нужно право создавать и удалять Worker: [право на отдельный Worker можно дать, только если он уже есть](https://developers.cloudflare.com/workers/authorization/workers/#grant-access-to-all-or-selected-workers).
-3. **Токен.** Аккаунт kruchenburger → **Manage account** → [**Account API tokens**](https://dash.cloudflare.com/?to=/:account/api-tokens) → **Create Token**. Шаблон Edit Cloudflare Workers не берите, в нём лишнее. Имя `radavod-deploy`, две политики:
+Worker `radavod-test` один раз создан руками. Это нужно потому, что [право на отдельный Worker можно дать, только если он уже есть](https://developers.cloudflare.com/workers/authorization/workers/#grant-access-to-all-or-selected-workers), а права создавать Worker у токена нет. Перед первой выкладкой на `prod` так же должен появиться `radavod`.
 
-   | Где                                        | Право                                            |
-   | ------------------------------------------ | ------------------------------------------------ |
-   | Workers, только `radavod-test` и `radavod` | **Editor**                                       |
-   | Zone, только `kruchenburger.dev`           | **Workers Routes**: Write (в списке бывает Edit) |
+Перед первой выкладкой на стенд owner проверяет DNS: зона `kruchenburger.dev` → **DNS** → **Records**, записей `radavod` и `radavod.stg` быть не должно. Wrangler в CI заменяет мешающую запись без вопроса, а [при CNAME домен не создаётся](https://developers.cloudflare.com/workers/configuration/routing/custom-domains/).
 
-   Срок действия 90 дней. Фильтр по IP не ставьте: у GitHub адреса меняются. **Continue to summary** → **Create Token**. Создать токен аккаунта может [Super Administrator или участник с правом API Token Provisioning](https://developers.cloudflare.com/fundamentals/api/get-started/account-owned-tokens/).
+### Какие права нужны и почему
 
-4. **Секрет и номер аккаунта.** [Account ID](https://developers.cloudflare.com/fundamentals/account/find-account-and-zone-ids/) стоит в Workers & Pages, блок **Account Details**. Обе команды сами спросят значение:
-
-   ```sh
-   gh secret set CLOUDFLARE_API_TOKEN -R kruchenburger/radavod-deploy
-   gh variable set CLOUDFLARE_ACCOUNT_ID -R kruchenburger/radavod-deploy
-   ```
-
-   Проверьте имя аккаунта в панели: вход `wrangler` на рабочей машине принадлежит другой компании.
-
-5. **Первая выкладка на `test`** командой из начала README.
-
-Если шаг Upload to Cloudflare загрузил код, но упал с `Authentication error` на домене, откройте токен и поменяйте первую политику: **Editor** на все Workers аккаунта вместо двух выбранных. Значение токена останется прежним. Причина: Cloudflare пишет, что [Custom Domains пока не поддерживают права на отдельный Worker](https://developers.cloudflare.com/workers/authorization/workers/#limitations).
-
-### Почему хватает этих прав
+| Где                                        | Право                                            |
+| ------------------------------------------ | ------------------------------------------------ |
+| Workers, только `radavod-test` и `radavod` | **Editor**                                       |
+| Zone, только `kruchenburger.dev`           | **Workers Routes**: Write (в списке бывает Edit) |
 
 | Что делает выкладка                | Право                                                                                                                                                                                                                                                                                              |
 | ---------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -92,13 +77,7 @@ node bin/rollback.ts prod <sha>    # спросит подтверждение �
 
 Права DNS, SSL, KV, R2, D1, Account Settings и User токену не нужны. Editor даёт доступ и к [данным через Data Studio](https://developers.cloudflare.com/workers/authorization/durable-objects/#data-studio-access): утечка токена — это утечка древа.
 
-### Замена токена
-
-Раз в 90 дней и сразу, если есть подозрение на утечку.
-
-1. Account API tokens → токен `radavod-deploy` → три точки → **Roll**. [Старое значение перестаёт работать, права остаются](https://developers.cloudflare.com/fundamentals/api/how-to/roll-token/). Продлите срок действия.
-2. `gh secret set CLOUDFLARE_API_TOKEN -R kruchenburger/radavod-deploy`
-3. Выложите текущий SHA на `test` ещё раз: так видно, что токен работает.
+Если шаг Upload to Cloudflare загрузил код, но упал с `Authentication error` на домене, в `infra` нужно дать **Editor** на все Workers аккаунта вместо двух. Причина: Cloudflare пишет, что [Custom Domains пока не поддерживают права на отдельный Worker](https://developers.cloudflare.com/workers/authorization/workers/#limitations).
 
 ## Чего защита не может
 

@@ -98,7 +98,7 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
           WRANGLER_SEND_METRICS: "false"
         run: |
-          : "${CLOUDFLARE_API_TOKEN:?the owner has not set this secret}"
+          : "${CLOUDFLARE_API_TOKEN:?this secret is not set, see infra}"
           [[ "$CLOUDFLARE_ACCOUNT_ID" =~ ^[0-9a-f]{32}$ ]] || { echo "CLOUDFLARE_ACCOUNT_ID must be 32 hex characters"; exit 1; }
           "$GITHUB_WORKSPACE/node_modules/.bin/wrangler" deploy --config wrangler.json
 
