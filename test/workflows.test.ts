@@ -1,0 +1,110 @@
+import assert from "node:assert/strict";
+import { readdirSync, readFileSync } from "node:fs";
+import { test } from "node:test";
+import { parse } from "yaml";
+import { titleSha } from "../src/gate.ts";
+import { DEPLOY_WORKFLOW, UPLOAD_JOB, UPLOAD_STEP } from "../src/stands.ts";
+
+const dir = new URL("../.github/workflows/", import.meta.url);
+const workflows = readdirSync(dir).map((name) => {
+  const text = readFileSync(new URL(name, dir), "utf8");
+  return { name, text, doc: parse(text) };
+});
+const deploy = workflows.find(({ name }) => `.github/workflows/${name}` === DEPLOY_WORKFLOW)!;
+const build = workflows.find(({ name }) => name === "build.yml")!;
+const jobsOf = (doc: any): [string, any][] => Object.entries(doc.jobs);
+
+test("the workflows are the expected ones", () => {
+  assert.deepEqual(workflows.map(({ name }) => name).toSorted(), ["build.yml", "ci.yml", "deploy.yml"]);
+});
+
+for (const { name, text, doc } of workflows) {
+  test(`${name}: actions are pinned by commit and keep no credentials`, () => {
+    for (const [, job] of jobsOf(doc)) {
+      const uses = [job.uses, ...(job.steps ?? []).map((step: any) => step.uses)].filter((use) => use !== undefined);
+      for (const use of uses) assert.match(use, /^(\.\/\.github\/workflows\/build\.yml|actions\/[\w-]+@[0-9a-f]{40})$/);
+      for (const step of job.steps ?? []) {
+        if (step.uses?.startsWith("actions/checkout@")) assert.equal(step.with["persist-credentials"], false);
+        if (step.uses?.startsWith("actions/setup-node@")) assert.equal(step.with["package-manager-cache"], false);
+      }
+    }
+  });
+
+  test(`${name}: permissions are read only and set per job`, () => {
+    assert.deepEqual(doc.permissions, {});
+    for (const [, job] of jobsOf(doc)) {
+      assert.ok(job.permissions);
+      for (const [scope, level] of Object.entries(job.permissions)) {
+        assert.ok(["contents", "actions"].includes(scope));
+        assert.equal(level, "read");
+      }
+    }
+  });
+
+  test(`${name}: no expression inside a script, no tracing, no cache, no inherited secrets`, () => {
+    for (const [, job] of jobsOf(doc)) {
+      assert.equal(job.secrets, undefined);
+      assert.equal(job.if, undefined);
+      assert.equal(job["continue-on-error"], undefined);
+      for (const step of job.steps ?? []) {
+        assert.equal(step.if, undefined);
+        assert.equal(step["continue-on-error"], undefined);
+        assert.doesNotMatch(step.run ?? "", /\$\{\{|set -x/);
+      }
+    }
+    for (const event of ["pull_request_target", "workflow_run"]) assert.ok(!(event in doc.on));
+    assert.doesNotMatch(text, /actions\/cache/);
+  });
+}
+
+test("the token is in one step of one job and nowhere else", () => {
+  for (const { name, doc } of workflows) {
+    // The parsed file, so that comments do not count.
+    assert.equal(JSON.stringify(doc).match(/secrets/gi)?.length ?? 0, name === "deploy.yml" ? 1 : 0, name);
+  }
+  const step = deploy.doc.jobs[UPLOAD_JOB].steps.at(-1);
+  assert.equal(step.name, UPLOAD_STEP);
+  assert.equal(step.env.CLOUDFLARE_API_TOKEN, "${{ secrets.CLOUDFLARE_API_TOKEN }}");
+  // It works in the assembled folder, where the build could plant nothing.
+  assert.equal(step["working-directory"], "${{ runner.temp }}/release");
+});
+
+test("the job with the token runs nothing of the app", () => {
+  const { steps } = deploy.doc.jobs[UPLOAD_JOB];
+  const runs = steps.map((step: any) => step.run).filter((run: unknown) => run !== undefined);
+  assert.equal(runs.length, 3);
+  assert.equal(runs[0], "npm ci --omit=dev --ignore-scripts --no-audit --no-fund");
+  assert.equal(runs[1], 'node bin/release.ts "$RUNNER_TEMP/build" "$RUNNER_TEMP/release"');
+  assert.match(runs[2], /node_modules\/\.bin\/wrangler" deploy --config wrangler\.json\n$/);
+  assert.doesNotMatch(runs.join("\n"), /pnpm|npm run|npx/);
+  for (const step of steps) assert.notEqual(step.with?.repository, "kruchenburger/radavod");
+});
+
+test("the job that runs the app gets only the commit", () => {
+  assert.deepEqual(Object.keys(build.doc.on.workflow_call), ["inputs"]);
+  assert.deepEqual(Object.keys(build.doc.jobs), ["build"]);
+  assert.deepEqual(build.doc.jobs.build.permissions, { contents: "read" });
+  assert.doesNotMatch(build.text, /github\.token|GITHUB_TOKEN|vars\./);
+  assert.match(build.text, /pnpm install --frozen-lockfile/);
+});
+
+test("deploy is started by hand, waits its turn per stand and passes the gate first", () => {
+  const { doc } = deploy;
+  assert.deepEqual(Object.keys(doc.on), ["workflow_dispatch"]);
+  assert.deepEqual(doc.on.workflow_dispatch.inputs.environment.options, ["test", "prod"]);
+  assert.deepEqual(doc.concurrency, { group: "deploy-${{ inputs.environment }}", "cancel-in-progress": false });
+  assert.deepEqual(Object.keys(doc.jobs), ["gate", "build", "deploy", "smoke"]);
+  assert.equal(doc.jobs.build.needs, "gate");
+  assert.deepEqual(doc.jobs.deploy.needs, ["gate", "build"]);
+  assert.deepEqual(doc.jobs.smoke.needs, ["gate", "deploy"]);
+  // After the gate nobody reads the raw inputs again.
+  const rest = deploy.text.slice(deploy.text.indexOf("\n  build:"));
+  assert.doesNotMatch(rest, /inputs\./);
+});
+
+test("the run title is what the gate reads", () => {
+  const sha = "a".repeat(40);
+  const title = deploy.doc["run-name"].replace("${{ inputs.environment }}", "test").replace("${{ inputs.sha }}", sha);
+  assert.equal(titleSha({ display_title: title }, "test"), sha);
+  assert.equal(titleSha({ display_title: title }, "prod"), undefined);
+});

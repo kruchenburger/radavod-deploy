@@ -1,0 +1,71 @@
+# Runs the app's code and its dependencies, so it gets no secret and its result is not trusted.
+name: Build
+
+on:
+  workflow_call:
+    inputs:
+      sha:
+        type: string
+        required: true
+
+permissions: {}
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: tools
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: kruchenburger/radavod
+          ref: ${{ inputs.sha }}
+          path: app
+          persist-credentials: false
+      - name: Check that this is the commit
+        working-directory: app
+        env:
+          SHA: ${{ inputs.sha }}
+        run: test "$(git rev-parse HEAD)" = "$SHA"
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 26
+          package-manager-cache: false
+      - name: Install wrangler
+        working-directory: tools
+        run: npm ci --omit=dev --ignore-scripts --no-audit --no-fund
+      # Node 26 ships without corepack. It installs the pnpm named in package.json and checks its hash.
+      - run: npm install --global corepack@0.36.0 && corepack enable pnpm
+      - name: Install the app
+        working-directory: app
+        run: pnpm install --frozen-lockfile
+      # Every guard the commit has; fails when it has none.
+      - name: Guards
+        working-directory: app
+        run: pnpm run --sequential "/^guard:/"
+      - name: Browser app
+        working-directory: app
+        run: pnpm build
+      - name: Worker
+        working-directory: app
+        env:
+          WRANGLER_SEND_METRICS: "false"
+        run: >-
+          ../tools/node_modules/.bin/wrangler deploy --dry-run
+          --config wrangler.jsonc --outdir "$RUNNER_TEMP/bundle"
+      - name: Collect
+        run: |
+          mkdir -p "$RUNNER_TEMP/build/worker"
+          cp "$RUNNER_TEMP/bundle/index.js" "$RUNNER_TEMP/build/worker/index.js"
+          cp -R app/dist/client "$RUNNER_TEMP/build/client"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: build
+          path: ${{ runner.temp }}/build
+          if-no-files-found: error
+          retention-days: 1
