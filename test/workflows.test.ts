@@ -91,8 +91,7 @@ test("the job that runs the app gets only the commit", () => {
 
 test("the build runs a fixed list of guards, each of which must exist", () => {
   const guards = build.doc.jobs.build.steps.find((step: any) => step.name === "Guards");
-  assert.deepEqual(guards.run.trim().split("
-"), [
+  assert.deepEqual(guards.run.trim().split("\n"), [
     "pnpm run guard:ddd",
     "pnpm run guard:copy",
     "pnpm run guard:data",
