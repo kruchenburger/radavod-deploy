@@ -113,6 +113,9 @@ const badSettings: [string, (both: any) => void, RegExp][] = [
   ["another Worker name", (s) => (s.test.name = "radavod-stg"), /wrong Worker name/],
   ["the prod Worker name", (s) => (s.test.name = "radavod"), /share one Durable Object/],
   ["another jurisdiction", (s) => (s.test.vars.JURISDICTION = "none"), /JURISDICTION must be eu/],
+  ["the sample on prod", (s) => (s.prod.vars.SAMPLE = "on"), /SAMPLE must be off/],
+  ["another spelling of on for prod", (s) => (s.prod.vars.SAMPLE = "ON"), /SAMPLE must be off/],
+  ["no SAMPLE for prod", (s) => delete s.prod.vars.SAMPLE, /SAMPLE must be off/],
   ["its own version", (s) => (s.test.vars.APP_VERSION = "1"), /APP_VERSION comes/],
   ["a variable that is not text", (s) => (s.test.vars.X = { a: 1 }), /vars\.X/],
   ["request logs", (s) => (s.test.observability.logs.invocation_logs = true), /observability/],
@@ -129,6 +132,13 @@ for (const [name, spoil, error] of badSettings) {
     assert.throws(() => mergeConfig(app(), "prod", both, VERSION), error);
   });
 }
+
+test("the sample is on for test and off for prod", () => {
+  const config = app();
+  (config.vars as Json).SAMPLE = "off";
+  const sample = (env: "test" | "prod") => (mergeConfig(config, env, settings(), VERSION).vars as Json).SAMPLE;
+  assert.deepEqual([sample("test"), sample("prod")], ["on", "off"]);
+});
 
 test("a stand may know a variable an older commit does not", () => {
   const both = settings();

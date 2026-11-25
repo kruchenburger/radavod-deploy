@@ -3,7 +3,7 @@
   "workers_dev": false,
   "preview_urls": false,
   "routes": [{ "pattern": "radavod.stg.kruchenburger.dev", "custom_domain": true }],
-  "vars": { "JURISDICTION": "eu" },
+  "vars": { "JURISDICTION": "eu", "SAMPLE": "on" },
   "observability": {
     "enabled": true,
     "head_sampling_rate": 1,

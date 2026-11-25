@@ -55,7 +55,7 @@ node bin/rollback.ts prod <sha>    # спросит подтверждение �
 
 ## Токен и подготовка стендов
 
-Токен принадлежит аккаунту Cloudflare, его создаёт Terraform в репозитории `infra`. Секрет `CLOUDFLARE_API_TOKEN` и переменную `CLOUDFLARE_ACCOUNT_ID` в этот репозиторий тоже записывает Terraform. Руками их никто не задаёт, `gh secret set` и `gh variable set` не запускает. Замена токена: infra, see its docs.
+Токен принадлежит аккаунту Cloudflare, его создаёт Terraform в репозитории `infra`. Секрет `CLOUDFLARE_API_TOKEN` и переменную `CLOUDFLARE_ACCOUNT_ID` в этот репозиторий тоже записывает Terraform. Руками их никто не задаёт, `gh secret set` и `gh variable set` не запускает. Замена токена: в `infra`, по её документации.
 
 Worker `radavod-test` один раз создан руками. Это нужно потому, что [право на отдельный Worker можно дать, только если он уже есть](https://developers.cloudflare.com/workers/authorization/workers/#grant-access-to-all-or-selected-workers), а права создавать Worker у токена нет. Перед первой выкладкой на `prod` так же должен появиться `radavod`.
 

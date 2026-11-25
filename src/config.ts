@@ -107,6 +107,8 @@ export function checkSettings(settings: Settings): void {
     const vars = object(stand.vars, `${what}: vars`);
     // Another value opens new, empty objects and leaves the family's data behind.
     if (vars.JURISDICTION !== "eu") throw new Error(`${what}: JURISDICTION must be eu`);
+    // The sample opens without a sign-in; prod holds a real family.
+    if (env === "prod" && vars.SAMPLE !== "off") throw new Error(`${what}: SAMPLE must be off`);
     if ("APP_VERSION" in vars) throw new Error(`${what}: APP_VERSION comes from the commit`);
     for (const [key, value] of Object.entries(vars)) string(value, `${what}: vars.${key}`);
     if (!isDeepStrictEqual(stand.observability, OBSERVABILITY)) {
