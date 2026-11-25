@@ -84,7 +84,8 @@ async function requireGreenCi(gh: GitHub, sha: string): Promise<void> {
 async function requireTested(gh: GitHub, sha: string): Promise<void> {
   const main = await mainOf(gh, DEPLOY_REPO);
   for await (const { run, deployed } of deployRuns(gh, "test", "&status=success")) {
-    if (run.conclusion !== "success" || deployed !== sha) continue;
+    if (run.conclusion !== "success" || deployed !== sha || run.head_branch !== "main") continue;
+    // A tag may be called main too. A branch commit is no proof even after it is merged.
     if (await isAncestor(gh, DEPLOY_REPO, run.head_sha, main)) return;
   }
   throw new Error("this commit has no successful deploy to test");

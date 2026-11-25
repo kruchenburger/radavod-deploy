@@ -50,6 +50,7 @@ node bin/rollback.ts prod <sha>    # спросит подтверждение �
 **Миграции Durable Objects не откатываются. Данные внутри объектов тоже.** Возвращается только код.
 
 - Если между версиями была миграция Durable Objects, `gate` откажет: старый код не знает о новом классе. Тогда чинят вперёд, новым коммитом. Cloudflare тоже [не откатывает через такую границу](https://developers.cloudflare.com/workers/versions-and-deployments/rollbacks/#bindings).
+- GitHub хранит проверки [400 дней](https://docs.github.com/en/pull-requests/collaborating-with-pull-requests/collaborating-on-repositories-with-code-quality-features/about-status-checks#retention-of-checks): SHA старше этого срока `gate` не пропустит.
 - Если новый код успел изменить таблицы внутри объекта, `gate` этого не видит. Прежде чем откатывать, проверьте, что старый код читает новую базу.
 
 ## Первая настройка (делает owner)
@@ -107,6 +108,8 @@ node bin/rollback.ts prod <sha>    # спросит подтверждение �
 - Проверки в `gate` защищают от ошибки, от запуска из ветки и от поддельной записи, но не от того, кто изменил `main` этого репозитория.
 - Допуск к `prod` определяют по самому запуску `deploy.yml`: событие, коммит из `main`, входы в заголовке и результат пишет GitHub. Запись GitHub Deployments не используем: её может создать workflow из любой ветки. Если запуск удалён, выложите SHA на `test` ещё раз.
 - `build` имеет право читать этот репозиторий. Вредная зависимость приложения может его унести, но секретов в нём нет.
+
+- Стоит сменить в настройках репозитория **Actions** → **General** → **Workflow permissions** на Read: сейчас там Read and write. Наши workflow от этого не зависят, а чужой получит меньше.
 
 Снимает это платный тариф (GitHub Team): окружения с секретами и правило «только из `main`».
 

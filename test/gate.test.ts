@@ -173,6 +173,7 @@ const notTested: [string, () => Deploy[]][] = [
   ["a prod deploy only", () => [deploy("prod", SHA)]],
   ["a failed test deploy", () => [deploy("test", SHA, { conclusion: "failure" })]],
   ["a run from a branch of the deploy repository", () => [deploy("test", SHA, { head_sha: STRAY })]],
+  ["a run from a branch that was merged later", () => [deploy("test", SHA, { head_branch: "feat/x" })]],
   ["another workflow with the same title", () => [deploy("test", SHA, { path: ".github/workflows/fake.yml" })]],
   ["a push run with the same title", () => [deploy("test", SHA, { event: "push" })]],
   ["a title with more words", () => [deploy("test", SHA, { display_title: `deploy test ${SHA} x` })]],
