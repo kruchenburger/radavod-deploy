@@ -90,17 +90,37 @@ jobs:
           ENVIRONMENT: ${{ needs.gate.outputs.environment }}
           SHA: ${{ needs.gate.outputs.sha }}
         run: node bin/release.ts "$RUNNER_TEMP/build" "$RUNNER_TEMP/release"
-      # The only step with the token. It sends files as they are and runs none of them.
+      # The only step with secrets. It sends files as they are and runs none of them.
+      # The setup code is chosen per stand without a fallback: prod never gets the code of test.
       - name: Upload to Cloudflare
         working-directory: ${{ runner.temp }}/release
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          SETUP_CODE: ${{ needs.gate.outputs.environment == 'prod' && secrets.SETUP_CODE_PROD || needs.gate.outputs.environment == 'test' && secrets.SETUP_CODE_TEST || '' }}
+          ENVIRONMENT: ${{ needs.gate.outputs.environment }}
           WRANGLER_SEND_METRICS: "false"
         run: |
           : "${CLOUDFLARE_API_TOKEN:?this secret is not set, see infra}"
           [[ "$CLOUDFLARE_ACCOUNT_ID" =~ ^[0-9a-f]{32}$ ]] || { echo "CLOUDFLARE_ACCOUNT_ID must be 32 hex characters"; exit 1; }
-          "$GITHUB_WORKSPACE/node_modules/.bin/wrangler" deploy --config wrangler.json
+          name="SETUP_CODE_${ENVIRONMENT^^}"
+          extra=()
+          if [[ -z "$SETUP_CODE" ]]; then
+            echo "::warning::$name is not set: the Worker keeps the setup code it had, a new stand stays closed to setup"
+            echo "- \`$name\` is not set: the Worker keeps the setup code it had, a new stand stays closed to setup" >> "$GITHUB_STEP_SUMMARY"
+          elif [[ ! "$SETUP_CODE" =~ ^[[:graph:]]{20,}$ ]]; then
+            echo "$name must be at least 20 visible characters, without spaces"
+            exit 1
+          else
+            echo "::add-mask::$SETUP_CODE"
+            file=$(mktemp "$RUNNER_TEMP/setup.XXXXXX")
+            trap 'rm -f "$file"' EXIT
+            # jq reads the value from the environment: it never reaches a command line.
+            jq -n '{SETUP_CODE: env.SETUP_CODE}' > "$file"
+            extra=(--secrets-file "$file")
+            echo "- \`$name\` goes to the Worker as \`SETUP_CODE\`" >> "$GITHUB_STEP_SUMMARY"
+          fi
+          "$GITHUB_WORKSPACE/node_modules/.bin/wrangler" deploy --config wrangler.json "${extra[@]}"
 
   # Its own job, so that "Re-run failed jobs" repeats the checks without another upload.
   smoke:

@@ -26,6 +26,7 @@ const stand =
 const good = {
   "/health": () => json(healthy),
   "/api/people": () => json({ error: "unauthorized" }, 401),
+  "/api/session": () => json(null),
   "/": () => html(PAGE),
   "/assets/index-1.js": () => new Response("x"),
 };
@@ -65,6 +66,20 @@ test("/health: no DNS record yet", async () => {
 test("data open without a session is a problem", async () => {
   assert.deepEqual(await problems({ "/api/people": () => json([]) }), ["status 200"]);
   assert.deepEqual(await problems({ "/api/people": () => json({}, 403) }), ["status 403"]);
+});
+
+test("a session for a stranger, or none at all, is a problem", async () => {
+  const session = (body: unknown, init: ResponseInit = {}) => () => Response.json(body, init);
+  assert.deepEqual(await problems({ "/api/session": session({ name: "Ann" }) }), ["the answer is not null"]);
+  assert.deepEqual(await problems({ "/api/session": session(null, { status: 404 }) }), ["status 404"]);
+  assert.deepEqual(await problems({ "/api/session": () => html(PAGE) }), ["the answer is not null"]);
+  assert.deepEqual(await problems({ "/api/session": () => new Response("null") }), ["content-type is not application/json"]);
+  assert.deepEqual(
+    await problems({ "/api/session": session(null, { headers: { "set-cookie": "__Host-session=x; Path=/" } }) }),
+    ["a session is given to nobody"],
+  );
+  // A cookie of Cloudflare's own is not the app's session.
+  assert.deepEqual(await problems({ "/api/session": session(null, { headers: { "set-cookie": "__cf_bm=x" } }) }), []);
 });
 
 test("a page that is not the app's is a problem", async () => {

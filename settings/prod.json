@@ -3,7 +3,12 @@
   "workers_dev": false,
   "preview_urls": false,
   "routes": [{ "pattern": "radavod.kruchenburger.dev", "custom_domain": true }],
-  "vars": { "JURISDICTION": "eu", "SAMPLE": "off" },
+  "vars": {
+    "JURISDICTION": "eu",
+    "SAMPLE": "off",
+    "RP_ID": "radavod.kruchenburger.dev",
+    "ORIGIN": "https://radavod.kruchenburger.dev"
+  },
   "observability": {
     "enabled": true,
     "head_sampling_rate": 1,

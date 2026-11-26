@@ -109,7 +109,11 @@ export function checkSettings(settings: Settings): void {
     if (vars.JURISDICTION !== "eu") throw new Error(`${what}: JURISDICTION must be eu`);
     // The sample opens without a sign-in; prod holds a real family.
     if (env === "prod" && vars.SAMPLE !== "off") throw new Error(`${what}: SAMPLE must be off`);
+    // Passkeys are bound to the stand's own domain: another one signs nobody in, or signs in elsewhere.
+    if (vars.RP_ID !== STANDS[env].domain) throw new Error(`${what}: RP_ID must be the stand's domain`);
+    if (vars.ORIGIN !== `https://${STANDS[env].domain}`) throw new Error(`${what}: ORIGIN must be https:// and the domain`);
     if ("APP_VERSION" in vars) throw new Error(`${what}: APP_VERSION comes from the commit`);
+    if ("SETUP_CODE" in vars) throw new Error(`${what}: SETUP_CODE is a secret, never a variable`);
     for (const [key, value] of Object.entries(vars)) string(value, `${what}: vars.${key}`);
     if (!isDeepStrictEqual(stand.observability, OBSERVABILITY)) {
       throw new Error(`${what}: observability must keep requests out of the logs`);
@@ -139,6 +143,9 @@ function readBindings(app: Json, migrations: Migration[]): Json[] {
   });
 }
 
+/** Variables of the installation itself: they go to every commit, one that does not read them ignores them. */
+const STAND_VARS = ["RP_ID", "ORIGIN"];
+
 /** The app names the variables, the stand gives the values. A stand may know more than an older commit. */
 function readVars(app: Json, stand: Json): Json {
   const vars = object(app.vars, "vars");
@@ -149,7 +156,9 @@ function readVars(app: Json, stand: Json): Json {
   for (const key of Object.keys(vars)) {
     if (key !== "APP_VERSION" && !Object.hasOwn(own, key)) throw new Error(`vars: the stand does not set ${key}`);
   }
-  return Object.fromEntries(Object.entries(own).filter(([key]) => Object.hasOwn(vars, key)));
+  return Object.fromEntries(
+    Object.entries(own).filter(([key]) => Object.hasOwn(vars, key) || STAND_VARS.includes(key)),
+  );
 }
 
 function onlyKeys(value: Json, allowed: string[], what: string): void {
