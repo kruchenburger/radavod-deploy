@@ -26,6 +26,15 @@ export async function pageChecks(target: Target, get: Get): Promise<Check[]> {
       const res = await request(get, `${base}/api/people`);
       return res.status === 401 ? contentTypeProblem(res, "application/json") : `status ${res.status}`;
     }),
+    // Signed out, the session is null and no cookie is given.
+    await check("/api/session answers null", async () => {
+      const res = await request(get, `${base}/api/session`);
+      if (res.status !== 200) return `status ${res.status}`;
+      if (res.headers.get("set-cookie")?.includes("__Host-session=")) return "a session is given to nobody";
+      const body = await res.text();
+      if (body.trim() !== "null") return "the answer is not null";
+      return contentTypeProblem(res, "application/json");
+    }),
     await check("the page has no external requests and has its headers", async () => {
       const res = await request(get, `${base}/`);
       if (res.status !== 200) return `status ${res.status}`;

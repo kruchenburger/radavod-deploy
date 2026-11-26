@@ -57,16 +57,35 @@ for (const { name, text, doc } of workflows) {
   });
 }
 
-test("the token is in one step of one job and nowhere else", () => {
-  for (const { name, doc } of workflows) {
-    // The parsed file, so that comments do not count.
-    assert.equal(JSON.stringify(doc).match(/secrets/gi)?.length ?? 0, name === "deploy.yml" ? 1 : 0, name);
-  }
+/** Every use of the secrets context in a parsed file, so that comments do not count. */
+const secretsIn = (value: unknown) => JSON.stringify(value).match(/\bsecrets\s*[.[]\s*['"]?\w+/gi) ?? [];
+
+test("the secrets are in one step of one job and nowhere else", () => {
+  for (const { name, doc } of workflows.filter(({ name }) => name !== "deploy.yml")) assert.deepEqual(secretsIn(doc), [], name);
   const step = deploy.doc.jobs[UPLOAD_JOB].steps.at(-1);
   assert.equal(step.name, UPLOAD_STEP);
+  assert.deepEqual(secretsIn(deploy.doc), secretsIn(step.env));
+  assert.deepEqual(secretsIn(step.env), ["secrets.CLOUDFLARE_API_TOKEN", "secrets.SETUP_CODE_PROD", "secrets.SETUP_CODE_TEST"]);
   assert.equal(step.env.CLOUDFLARE_API_TOKEN, "${{ secrets.CLOUDFLARE_API_TOKEN }}");
+  // Each stand gets its own code or none: the test code never falls through to prod.
+  assert.equal(
+    step.env.SETUP_CODE,
+    "${{ needs.gate.outputs.environment == 'prod' && secrets.SETUP_CODE_PROD || " +
+      "needs.gate.outputs.environment == 'test' && secrets.SETUP_CODE_TEST || '' }}",
+  );
   // It works in the assembled folder, where the build could plant nothing.
   assert.equal(step["working-directory"], "${{ runner.temp }}/release");
+});
+
+test("the setup code is sent from a file, never printed or put on a command line", () => {
+  const { run } = deploy.doc.jobs[UPLOAD_JOB].steps.at(-1);
+  assert.match(run, /jq -n '\{SETUP_CODE: env\.SETUP_CODE\}' > "\$file"/);
+  assert.match(run, /echo "::add-mask::\$SETUP_CODE"/);
+  assert.match(run, /trap 'rm -f "\$file"' EXIT/);
+  // The value appears only in the emptiness check, the length check and the mask.
+  const uses = run.split("\n").filter((line: string) => /\$\{?SETUP_CODE\b/.test(line));
+  assert.equal(uses.length, 3);
+  for (const line of uses) assert.doesNotMatch(line, /GITHUB_STEP_SUMMARY|::warning::|::notice::/);
 });
 
 test("the job with the token runs nothing of the app", () => {
@@ -76,7 +95,7 @@ test("the job with the token runs nothing of the app", () => {
   assert.equal(runs[0], "npm ci --omit=dev --ignore-scripts --no-audit --no-fund");
   assert.equal(runs[1], "node bin/gate.ts");
   assert.equal(runs[2], 'node bin/release.ts "$RUNNER_TEMP/build" "$RUNNER_TEMP/release"');
-  assert.match(runs[3], /node_modules\/\.bin\/wrangler" deploy --config wrangler\.json\n$/);
+  assert.match(runs[3], /node_modules\/\.bin\/wrangler" deploy --config wrangler\.json "\$\{extra\[@\]\}"\n$/);
   assert.doesNotMatch(runs.join("\n"), /pnpm|npm run|npx/);
   for (const step of steps) assert.notEqual(step.with?.repository, "kruchenburger/radavod");
 });

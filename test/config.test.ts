@@ -45,7 +45,12 @@ test("builds the whole test configuration", () => {
       ],
     },
     migrations: [{ tag: "v1", new_sqlite_classes: ["FamilyTree", "FamilyAccess"] }],
-    vars: { JURISDICTION: "eu", APP_VERSION: VERSION },
+    vars: {
+      JURISDICTION: "eu",
+      RP_ID: "radavod.stg.kruchenburger.dev",
+      ORIGIN: "https://radavod.stg.kruchenburger.dev",
+      APP_VERSION: VERSION,
+    },
     observability: {
       enabled: true,
       head_sampling_rate: 1,
@@ -59,8 +64,14 @@ test("prod differs from test by the Worker and the domain only", () => {
   const prod = mergeConfig(app(), "prod", settings(), VERSION);
   assert.equal(prod.name, "radavod");
   assert.deepEqual(prod.routes, [{ pattern: "radavod.kruchenburger.dev", custom_domain: true }]);
+  assert.deepEqual(prod.vars, {
+    JURISDICTION: "eu",
+    RP_ID: "radavod.kruchenburger.dev",
+    ORIGIN: "https://radavod.kruchenburger.dev",
+    APP_VERSION: VERSION,
+  });
   const same = mergeConfig(app(), "test", settings(), VERSION);
-  assert.deepEqual({ ...prod, name: 0, routes: 0 }, { ...same, name: 0, routes: 0 });
+  assert.deepEqual({ ...prod, name: 0, routes: 0, vars: 0 }, { ...same, name: 0, routes: 0, vars: 0 });
 });
 
 const badApp: [string, (config: any) => void, RegExp][] = [
@@ -117,6 +128,16 @@ const badSettings: [string, (both: any) => void, RegExp][] = [
   ["another spelling of on for prod", (s) => (s.prod.vars.SAMPLE = "ON"), /SAMPLE must be off/],
   ["no SAMPLE for prod", (s) => delete s.prod.vars.SAMPLE, /SAMPLE must be off/],
   ["its own version", (s) => (s.test.vars.APP_VERSION = "1"), /APP_VERSION comes/],
+  ["no RP_ID", (s) => delete s.test.vars.RP_ID, /RP_ID must be/],
+  ["the prod RP_ID on test", (s) => (s.test.vars.RP_ID = s.prod.vars.RP_ID), /RP_ID must be/],
+  ["the parent domain as RP_ID", (s) => (s.test.vars.RP_ID = "kruchenburger.dev"), /RP_ID must be/],
+  ["an address as RP_ID", (s) => (s.test.vars.RP_ID = s.test.vars.ORIGIN), /RP_ID must be/],
+  ["no ORIGIN", (s) => delete s.prod.vars.ORIGIN, /ORIGIN must be/],
+  ["the test ORIGIN on prod", (s) => (s.prod.vars.ORIGIN = s.test.vars.ORIGIN), /ORIGIN must be/],
+  ["ORIGIN over http", (s) => (s.test.vars.ORIGIN = "http://radavod.stg.kruchenburger.dev"), /ORIGIN must be/],
+  ["ORIGIN with a slash", (s) => (s.test.vars.ORIGIN = "https://radavod.stg.kruchenburger.dev/"), /ORIGIN must be/],
+  ["ORIGIN with a port", (s) => (s.test.vars.ORIGIN = "https://radavod.stg.kruchenburger.dev:443"), /ORIGIN must be/],
+  ["the setup code as a variable", (s) => (s.test.vars.SETUP_CODE = "x".repeat(32)), /SETUP_CODE is a secret/],
   ["a variable that is not text", (s) => (s.test.vars.X = { a: 1 }), /vars\.X/],
   ["request logs", (s) => (s.test.observability.logs.invocation_logs = true), /observability/],
   ["traces", (s) => (s.test.observability.traces.enabled = true), /observability/],
@@ -143,7 +164,12 @@ test("the sample is on for test and off for prod", () => {
 test("a stand may know a variable an older commit does not", () => {
   const both = settings();
   (both.test.vars as Json).EXAMPLE = "on";
-  assert.deepEqual(mergeConfig(app(), "test", both, VERSION).vars, { JURISDICTION: "eu", APP_VERSION: VERSION });
+  assert.deepEqual(mergeConfig(app(), "test", both, VERSION).vars, {
+    JURISDICTION: "eu",
+    RP_ID: "radavod.stg.kruchenburger.dev",
+    ORIGIN: "https://radavod.stg.kruchenburger.dev",
+    APP_VERSION: VERSION,
+  });
 });
 
 test("refuses a strange version", () => {
